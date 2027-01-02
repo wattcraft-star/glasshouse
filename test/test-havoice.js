@@ -27,14 +27,14 @@ var states, lunaCalls, subs, runs, sockets, configured, answers;
 function reset() {
   states = []; lunaCalls = []; subs = []; runs = []; sockets = []; configured = true; answers = {};
 }
-function luna(uri, params, cb) {
-  lunaCalls.push({ uri: uri, params: params });
+function luna(uri, params, cb, appId, serviceName) {
+  lunaCalls.push({ uri: uri, params: params, appId: appId, serviceName: serviceName });
   if (uri === 'com.webos.service.config/setConfigs') states.push(JSON.parse(JSON.stringify(params.configs[haVoice.VOICE_KEY])));
   var answer = answers[uri] || { returnValue: true };
   setTimeout(function () { cb(answer); }, 0);
 }
-function Subscription(uri, payload, appId, handlers) {
-  this.uri = uri; this.payload = payload; this.handlers = handlers; this.started = false; this.stopped = false;
+function Subscription(uri, payload, appId, handlers, serviceName) {
+  this.uri = uri; this.payload = payload; this.appId = appId; this.serviceName = serviceName; this.handlers = handlers; this.started = false; this.stopped = false;
   subs.push(this);
 }
 Subscription.prototype.start = function () { this.started = true; };
@@ -119,8 +119,10 @@ step(function (done) {
     assert.strictEqual(states[0].state, 'listening', 'listening at once');
     var stopFirst = lunaCalls.map(function (c) { return c.uri; }).indexOf('com.webos.service.voiceinput/stopStreaming');
     assert.ok(stopFirst !== -1, 'a stop before the start clears a stream left open');
+    assert.strictEqual(lunaCalls[stopFirst].serviceName, 'com.webos.lunasend-havoice', 'the stop and start share a service name');
     assert.strictEqual(subs[0].uri, 'com.webos.service.voiceinput/startStreaming');
     assert.deepEqual(subs[0].payload, { deviceType: 'remote', subscribe: true });
+    assert.strictEqual(subs[0].serviceName, 'com.webos.lunasend-havoice', 'the stream is owned by that name');
     assert.ok(subs[0].started);
     assert.strictEqual(runs[0].opts.sampleRate, 16000);
     subs[0].handlers.message({ returnValue: true, subscribed: true, socketPath: '/tmp/voiceinput_remote1.soc' });
@@ -137,11 +139,11 @@ step(function (done) {
           assert.ok(subs[0].stopped && sockets[0].destroyed, 'and the microphone');
           assert.ok(lunaCalls.some(function (c) { return c.uri === 'com.webos.service.voiceinput/stopStreaming'; }));
           runs[0].onEvent({ type: 'stt-end', data: { stt_output: { text: ' turn on the kitchen light ' } } });
-          runs[0].onEvent({ type: 'intent-end', data: { intent_output: { response: { speech: { plain: { speech: 'Turned on the light' } } } } } });
+          runs[0].onEvent({ type: 'intent-end', data: { intent_output: { response: { speech: { plain: { speech: '[laughs] Turned on [speaks very softly] the light [2] [chuckles]' } } } } } });
           settle(function () {
             assert.strictEqual(last().state, 'done');
             assert.strictEqual(last().heard, 'turn on the kitchen light');
-            assert.strictEqual(last().reply, 'Turned on the light');
+            assert.strictEqual(last().reply, 'Turned on the light [2]', 'without the directions for the voice');
             assert.ok(states.some(function (s) { return s.state === 'thinking'; }), 'thinking between');
             assert.ok(states.every(function (s) { return s.session === states[0].session; }), 'all one session');
             console.log('  ✓ a press listens, the release ends it, and what was heard and the answer reach the card');
@@ -152,6 +154,39 @@ step(function (done) {
     });
     });
   });
+});
+
+step(function (done) {
+  var STOP = 'com.webos.service.voiceinput/stopStreaming';
+  function stops() { return lunaCalls.filter(function (c) { return c.uri === STOP; }).length; }
+  haVoice.press(3, function () { settle(function () {
+    subs[0].handlers.message({ returnValue: true, socketPath: '/tmp/s' });
+    answers[STOP] = { returnValue: false, errorCode: '4000' };
+    var before = stops();
+    haVoice.release(3, function () {
+      setTimeout(function () {
+        assert.strictEqual(stops() - before, 4, 'a refused stop is tried four times');
+        var refused = stops();
+        haVoice.press(4, function () { settle(function () {
+          haVoice.release(4, function () {
+            haVoice.press(5, function () {
+              setTimeout(function () {
+                // One before each start, and one at the release, not tried again under the new press.
+                assert.strictEqual(stops() - refused, 3, 'a new press ends the tries of the one before');
+                haVoice.release(5, function () {
+                  answers = {};
+                  setTimeout(function () {
+                    console.log('  \u2713 a refused stop is tried again, until the next press');
+                    done();
+                  }, 150);
+                });
+              }, 450);
+            });
+          });
+        }); });
+      }, 500);
+    });
+  }); });
 });
 
 step(function (done) {
@@ -318,9 +353,9 @@ step(function (done) {
     lunaCalls.push({ uri: uri, params: params });
     setTimeout(function () { cb(uri === 'com.webos.service.voiceinput/getDevices' ? devices : { returnValue: true }); }, 0);
   }
-  var ai;
+  var ai, voice;
   haVoice.init({ luna: nativeLuna, subscription: Subscription, ha: ha, voiceInputBin: bin, connect: connect, micRetryMs: 30, stateDir: dir,
-    remoteKeys: { haVoiceKeyable: function () { return false; }, keyAction: function (k) { return k === 'ai' ? ai : undefined; } },
+    remoteKeys: { haVoiceKeyable: function () { return false; }, keyAction: function (k) { return k === 'voice' ? voice : k === 'ai' ? ai : undefined; } },
     native: function () { return true; },
     watchMic: function (on) { watched.push(on); },
     openCard: function () { opened++; },
@@ -337,10 +372,15 @@ step(function (done) {
       assert.deepEqual(st.keys, ['voice']);
       assert.strictEqual(st.micOnly, true);
       assert.strictEqual(st.micElsewhere, false);
+      voice = 'com.netflix.ninja';
+      haVoice.micKey(true);
+      haVoice.micKey(false);
+      assert.strictEqual(opened, 0, 'the voice button set to open an app does that alone');
+      voice = '';
       ai = 'youtube.leanback.v4';
       haVoice.micKey(true);
       haVoice.micKey(false);
-      assert.strictEqual(opened, 0, 'the AI button set to open an app does that alone');
+      assert.strictEqual(opened, 0, 'the legacy AI button set to open an app does that alone');
       ai = '';
       haVoice.micKey(true);
       haVoice.micKey(true);
@@ -539,7 +579,8 @@ step(function (done) {
   var speaker = {
     available: function (cb) { setTimeout(function () { cb(canSpeak); }, 0); },
     play: function (buf, cb) { played.push(buf); cb(''); },
-    stop: function () { stops++; }
+    stop: function () { stops++; },
+    wants: function () { return 'mp3'; }
   };
   ha.ttsAudio = function (rel, cb) { fetched.push(rel); setTimeout(function () { cb({ ok: true, body: new Buffer('mp3') }); }, 0); };
   ha.callService = function () { throw new Error('no Home Assistant speaker is asked'); };
@@ -578,6 +619,49 @@ step(function (done) {
                   });
                 });
               });
+            });
+          });
+        });
+      });
+    });
+  });
+});
+
+step(function (done) {
+  // A TV that plays only a WAV (webOS 4): the pipeline stops at the answer, whose words are then made into one.
+  reset();
+  var played = [], asked = [];
+  var speaker = {
+    available: function (cb) { cb(true); },
+    play: function (buf, cb) { played.push(buf.toString()); cb(''); },
+    stop: function () {},
+    wants: function () { return 'wav'; }
+  };
+  function reply(n, words) { runs[n].onEvent({ type: 'intent-end', data: { intent_output: { response: { speech: { plain: { speech: words } } } } } }); }
+  ha.ttsAudio = function () { throw new Error('no MP3 is fetched'); };
+  ha.ttsWav = function (text, pipeline, cb) { asked.push([text, pipeline]); setTimeout(function () { cb({ ok: true, body: new Buffer(text) }); }, 0); };
+  fs.writeFileSync(path.join(dir, 'havoice.json'), JSON.stringify({ pipeline: 'p2', mediaPlayer: haVoice.THIS_TV }), 'utf8');
+  haVoice.init({ luna: luna, subscription: Subscription, ha: ha, voiceInputBin: bin, connect: connect, remoteKeys: onKey, stateDir: dir, tvSpeaker: speaker });
+  haVoice.press(54, function () {
+    assert.strictEqual(runs[0].opts.tts, false, 'no MP3 is made of it as well');
+    reply(0, '[laughs] It is 2 PM.');
+    settle(function () {
+      assert.deepEqual(asked, [['[laughs] It is 2 PM.', 'p2']], 'the words as they are, in the chosen assistant\'s voice');
+      assert.strictEqual(last().reply, 'It is 2 PM.');
+      assert.deepEqual(played, ['[laughs] It is 2 PM.'], 'and played on the TV');
+      haVoice.press(55, function () {
+        reply(1, 'Okay.');
+        haVoice.press(56, function () {
+          settle(function () {
+            assert.strictEqual(played.length, 1, 'a reply ready after the next press is left unspoken');
+            reply(2, '');
+            settle(function () {
+              assert.strictEqual(asked.length, 2, 'an answer with no words asks for no speech');
+              delete ha.ttsAudio;
+              delete ha.ttsWav;
+              fs.unlinkSync(path.join(dir, 'havoice.json'));
+              console.log('  \u2713 a TV that plays only a WAV has the reply made into one');
+              done();
             });
           });
         });

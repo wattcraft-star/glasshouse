@@ -29,6 +29,10 @@ The remote view check tests taps between the arrows, the centre OK button and ho
 
 The `home` group includes preloading Home and waking it after the screen saver. These checks advance the browser clock to cover several minutes of inactivity.
 
+The volume dial browser check covers half steps and rounding.
+
+The dashboard checks cover switching between LG’s input list and Glasshouse Input bar.
+
 The dashboard checks verify that refreshing the launcher gallery preserves focus and the preview image, and that the No Signal gallery marks one screen as selected.
 
 The dashboard checks cover the Settings panel preview, including the order of visible controls and the highlight when a control has keyboard focus.
@@ -69,9 +73,11 @@ The unit tests run on Node 0.10, 0.12, 8, 16, 20 and 24, as TVs come with very d
 
 The browser checks include the [Privacy overview](details/testing.md#privacy-overview) and its shortcuts with voice recognition left on, plus the ad blocker comparison under Advanced.
 
-The Server tab browser check also exercises both states of the optional fullscreen transition on a simulated TV. It checks the compatibility report locally without opening GitHub.
+The Server tab browser check covers the debugger firewall and listener status and both states of the optional fullscreen transition on a simulated TV. It checks the compatibility report locally without opening GitHub.
 
 Run `node scripts/gen-remote-keys-doc.js --check` to verify the [remote key table](remote-keys.md), including the MR18 restriction on STB Power.
+
+The Home IPTV browser check covers the programme guide at all three text sizes in both layouts.
 
 The [Remote diagram check](details/testing.md#remote-diagram) checks the handset shapes and generic fallback, changes a mapping and checks the same button in the list.
 
@@ -89,6 +95,10 @@ This runs the web dashboard, the TV app and Glasshouse Home without a TV:
 ```bash
 npm run emulate
 ```
+
+The emulator also prints a **Dashboard components** link at `/assets/components.html`.
+Try the [dashboard controls](dashboard-design.md) in both themes without changing TV settings.
+Restart after editing `scripts/dashboard-components.html`. The page stays out of the TV package.
 
 To choose the model and more:
 
@@ -157,7 +167,7 @@ and forwarding subtitles.
 
 Install `ziglang==0.14.1` with pip and run `npm ci` before `python3 scripts/build-ipk.py`. The package build uses `native/tvbuild.py` to cross-compile the static ARM helper `bin/cecvolume`. The webOS 11 key filter is built by `native/keyfilter/build.py` into `server/bin/libglasshouse-keys.so`, included by source deploys and the package. To build either separately, run `python3 native/cecvolume/build.py` or `python3 native/keyfilter/build.py`; `python3 native/keyfilter/build.py --check` verifies the committed library.
 
-`bin/homerelay` and `bin/libglasshouse-keys.so` are committed in `server/bin/`, so `deploy.sh`, updates from the dashboard and the package include them. After a change in `native/homerelay/` or `native/tvbuild.py`, run `python3 native/homerelay/build.py`; after a change in `native/keyfilter/`, run `python3 native/keyfilter/build.py`. Commit the results. CI fails when either committed binary differs from its source.
+`bin/homerelay`, `bin/standin` and `bin/libglasshouse-keys.so` are committed in `server/bin/`, so `deploy.sh`, updates from the dashboard and the package include them. After a change in `native/homerelay/`, `native/standin/` or `native/tvbuild.py`, run that folder's `build.py`; after a change in `native/keyfilter/`, run `python3 native/keyfilter/build.py`. Commit the results. CI fails when a committed binary differs from its source.
 
 Terser removes comments
 and extra spaces from the package's `tvweb.js` (keeping `TVWEB_VERSION` on

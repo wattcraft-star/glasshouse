@@ -784,6 +784,25 @@ so a webOS 8 TV may read the same layout file; that has not been tried.
   launch point on the G5, on an app shown on LG's Home, and whether LG's Home
   then leaves the tile out.
 
+## Hiding system tiles via `updateLaunchPoint` on webOS 11.2.0 (OLED65C45LA, firmware 43.21.96)
+
+Verified on 27 December 2026:
+
+- `com.webos.applicationManager/updateLaunchPoint` accepts
+  `{"launchPointId":"<id>_default","hidden":true}` and `false`, returning
+  `{"returnValue":true}` and updating `hidden` immediately in
+  `listLaunchPoints` without bind-mounting `appinfo.json` or restarting `sam`.
+- `listLaunchPoints` also includes internal `systemApp: true` entries that LG
+  ships with `hidden: true` already (such as `com.webos.app.camera`,
+  `com.webos.app.lgchannels`, `com.webos.app.sportsteamsettings`,
+  `com.webos.app.storagemanager`).
+
+Verified on 28 December 2026:
+
+- After hiding Multi View (`com.webos.app.multiviewsettings`) and rebooting,
+  its launch point remained `hidden: true` and `/var/lib/tvweb/hidden_apps`
+  retained the ID, so uninstalling Glasshouse must restore hidden tiles.
+
 ## LG's blocked-app list on webOS 10 (C2, webOS 10.3.1)
 
 On a C2 updated to webOS 10.3.1, adding an app on the Home screen
@@ -1861,3 +1880,20 @@ Reported in #2713, logged from a copy of Glasshouse's key filter:
   `Qt.Key_Meta` (16777250). The remote's Home is `Qt.Key_Super_L` (16777299).
 - LG's filters open Home for either. A filter that keeps the Home key has to
   name both.
+
+## When LG shows a new app's window (OLED42C24LA, webOS 9.2.2, and OLED65B8SLC, webOS 4.4.3, 1 January 2027)
+
+Measured with TV & Radio opened from nothing: the page's own events beside screen
+captures about 35 ms apart (C2) or 260 ms apart (B8).
+
+- **webOS 9.2.2 waits for something painted that can be seen.** With everything at
+  `opacity: 0` the window came up only 8.1 s after the launch (`NL_APP_LAUNCH_BEGIN` to
+  `NL_VSC` with `visible: true`), though the page had loaded by 1.5 s and had then
+  faded itself in. At `opacity: .0015`, which is still black on screen, it came up
+  after 1.1 to 1.2 s. Usual for the page undimmed: 1.2 to 1.4 s.
+- **The page runs well before that.** Its guide was drawn at about 1.0 s. A 0.3 s fade
+  started there was over before the window showed, and no capture caught it.
+- **The signal for it differs.** On webOS 9 `document.hasFocus()` is false until the
+  window shows, and the window's `focus` event comes with it. On webOS 4 it is true
+  from the start, and the window shows at about the page's `load` event.
+- `document.hidden` is false throughout on both, so it says nothing here.

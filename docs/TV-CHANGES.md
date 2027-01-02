@@ -2,6 +2,8 @@
 
 Glasshouse leaves LG's own files alone. It keeps its files in a folder of its own, and lays its changes over LG's, so most of them end when the TV restarts without it.
 
+On webOS 11, LG keeps the hidden state of system tiles across restarts. Glasshouse restores the tiles it hid before uninstalling, rather than leaving them hidden after its files are removed.
+
 | | What happens when you uninstall |
 | :-- | :-- |
 | **[Its own files](#its-own-files)** | Removed |
@@ -43,16 +45,16 @@ Glasshouse makes these again each time the TV starts, and only for the features 
 | **Remote buttons** | Are read by Glasshouse before LG. A Home Assistant mapping consumes the button and sends press or hold start/stop events over MQTT |
 | **Background services you switch off** | Are stopped, and stopped again if they come back |
 | **LG's updates, when blocked** | Can't reach LG, or start |
-| **Port 9998** | Is closed to your network. LG's developer mode leaves it open. |
+| **Port 9998** | Glasshouse tries to block network access to the web app debugger over IPv4 and IPv6. The Server tab shows which rules it confirmed. |
 
 ??? note "Smaller ones"
 
     | Feature | What it does |
     | :-- | :-- |
     | **DNS for one app** | Changes the DNS servers that app sees |
-    | **VPN for apps** | With the separate GlassTunnel app installed, tells it which app uses which of its VPNs. GlassTunnel changes the TV's routes and DNS |
+    | **VPN for apps** | With the separate GlassTunnel VPN app installed, tells it which app uses which of its VPNs. GlassTunnel VPN changes the TV's routes and DNS |
     | **Sound system volume** | Asks the sound system for its volume over HDMI-CEC on supported TVs |
-    | **Volume buttons for a Sonos** | On webOS 5 and later, takes the remote's volume buttons before the TV does and changes the soundbar's volume over your network. Every other button still goes to the TV |
+    | **Volume buttons for a Sonos or Bose** | On webOS 5 and later, takes the remote's volume buttons before the TV does and changes the soundbar's volume over your network. Every other button still goes to the TV |
     | **[Faster fullscreen switching](experimental.md#faster-fullscreen-switching)** | Shortens the transition for all fullscreen apps until switched off or Glasshouse stops |
     | **USB power** | Switches the sockets you chose off and on |
     | **Bluetooth off in standby** | Stops LG's Bluetooth service while the TV is off |
@@ -60,7 +62,7 @@ Glasshouse makes these again each time the TV starts, and only for the features 
     | **Switch-off picture** | Shows Glasshouse's picture in place of LG's logo |
     | **Hidden input banner** | Stops LG's banner showing when you change input |
     | **120 frames a second** | [Experimental](120hz.md). Changes the running system's memory. |
-    | **Remote buttons on webOS 11** | When **Full remote keys (webOS 11)** is switched on, uses Glasshouse's native key filter plugin with its config and socket in `/run/tvweb/keyfilter` (otherwise, a changed copy of an LG library on a few TVs) |
+    | **Remote buttons on webOS 11** | Uses Glasshouse's native key filter plugin with its config and socket in `/run/tvweb/keyfilter` |
 
 ## Settings you change
 
@@ -91,6 +93,8 @@ Glasshouse answers on your own network, on port 8080. It connects out only for t
 | **Home Assistant** | Your broker and your Home Assistant | All the time |
 | **IPTV** | Your provider | Every night, and every six hours for the guide |
 | **Missing logos for the TV's own channels** | GitHub | When you switch it on, and for new channels |
+| **Receiver volume add-on** | The local address entered in the add-on | When enabled on HDMI ARC, at start and after TV volume events. With separate permission and control switched on, sends volume and mute commands on remote presses |
+| **Bose soundbar** | Bose, for the sign-in | Only while Bose is selected, at startup, on wake and every few hours |
 | **Weather from the internet** | Open-Meteo, with your place's coordinates | Every 30 minutes, while the screen is on |
 | **News** | The feeds you add | Every 10 minutes, while they show |
 | **Picture frame** | The museum or archive you pick, or your Immich server | While it shows |
@@ -105,6 +109,7 @@ Glasshouse answers on your own network, on port 8080. It connects out only for t
     | Feature | Addresses |
     | :-- | :-- |
     | **Weather** | `api.open-meteo.com`, `geocoding-api.open-meteo.com` |
+    | **Bose soundbar** | `myboseid.bose.com`, `id.api.bose.io` |
     | **Cleveland Museum of Art** | `openaccess-api.clevelandart.org`, `openaccess-cdn.clevelandart.org` |
     | **Rijksmuseum** | `data.rijksmuseum.nl`, `id.rijksmuseum.nl`, `iiif.micr.io` |
     | **ESA** | `esawebb.org`, `esahubble.org`, `cdn.esawebb.org`, `cdn.esahubble.org` |

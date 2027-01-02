@@ -46,6 +46,14 @@ let updViaHomebrewChannel = false;
 // What the last install or rollback came to, kept across re-renders until the next action.
 let updArrival = '';
 
+const AUTO_INSTALL_DAYS = [0, 1, 2, 3, 5, 7];
+
+function autoInstallDelayLabel(days) {
+  if (days === 0) return t('server.autoInstall.delay.immediate', 'Straight away');
+  if (days === 1) return t('server.autoInstall.delay.oneDay', '1 day');
+  return t('server.autoInstall.delay.days', '{n} days', { n: days });
+}
+
 function renderUpdate(d) {
   const pill = q('upd-pill'), desc = q('upd-desc'), msg = q('upd-msg');
   const inst = q('upd-install'), roll = q('upd-rollback'), chk = q('upd-check');
@@ -73,6 +81,15 @@ function renderUpdate(d) {
   desc.textContent = !d.available ? ''
     : t('server.available', 'v{version} is out. Installing it replaces the server and restarts it.', { version: d.latest });
   desc.hidden = !d.available;
+  // Kept as it was by an answer that leaves it out.
+  if (d.autoInstallNext !== undefined) {
+    const next = d.available && !working ? d.autoInstallNext : null;
+    q('upd-when').hidden = !next;
+    q('upd-when').textContent = !next ? ''
+      : next.at ? t('server.auto.from', 'v{version} installs by itself from {date}, while the TV is off or just after it is switched on.',
+        { version: next.version, date: new Date(next.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) })
+        : t('server.auto.next', 'v{version} installs by itself the next time the TV is off, or just after it is next switched on.', { version: next.version });
+  }
   renderWhatsNew(d);
   if (d.daemon !== undefined) {
     renderServerHealth(d.daemon);
@@ -93,6 +110,26 @@ function renderUpdate(d) {
       disabled: !d.writable
     });
     q('upd-asktv-row').hidden = !d.autoCheck;
+  }
+  if (typeof d.autoInstall === 'boolean') {
+    updateToggle('upd-autoinst', {
+      cls: d.autoInstall ? 'good' : 'idle',
+      label: d.autoInstall ? t('common.on', 'On') : t('common.off', 'Off'),
+      on: d.autoInstall,
+      disabled: !d.writable
+    });
+    q('upd-autoinst-row').hidden = !d.autoCheck;
+    const delaySel = q('upd-autodelay');
+    q('upd-autodelay-box').hidden = !(d.autoCheck && d.autoInstall);
+    const days = typeof d.autoInstallDays === 'number' ? d.autoInstallDays : 3;
+    const list = AUTO_INSTALL_DAYS.includes(days) ? AUTO_INSTALL_DAYS : AUTO_INSTALL_DAYS.concat(days).sort((a, b) => a - b);
+    const html = list.map(n => `<option value="${n}">${esc(autoInstallDelayLabel(n))}</option>`).join('');
+    if (delaySel.innerHTML !== html) delaySel.innerHTML = html;
+    delaySel.value = String(days);
+    delaySel.disabled = !d.writable;
+    // The General view names the usual three days only while that is the wait.
+    q('upd-autoinst-3').hidden = days !== 3;
+    q('upd-autoinst-own').hidden = days === 3;
   }
 
   // Answers from actions that predate the setting leave it as it was.
@@ -131,34 +168,19 @@ function renderUpdate(d) {
     }
   }
 
-  // null until the server's first attempt ends; absent from older servers.
-  const dt = q('srv-devtools');
-  if (dt && d.devtools !== undefined) {
-    const isOff = (d.devtools === 'off');
-    // A TV with no firewall cannot close the port: no switch, and a line saying why.
-    const noFirewall = (d.devtools === 'unsupported');
-    dt.hidden = noFirewall;
-    const note = q('srv-devtools-nofw');
-    if (note) note.hidden = !noFirewall;
-    const isOpen = (d.devtools === 'open' || d.devtools === 'allowed');
-    updateToggle('srv-devtools', {
-      cls: isOff ? 'idle' : isOpen ? (d.devtools === 'open' ? 'bad' : 'warn') : 'good',
-      label: isOff ? t('server.devtools.off', 'Not running')
-        : isOpen ? t('server.devtools.open', 'Open')
-        : t('server.devtools.closed', 'Closed'),
-      on: isOpen,
-      disabled: !d.writable || isOff
-    });
-  }
+  renderDebugger(d);
 
-  q('exp-tilehiding-row').hidden = d.allowTileHiding === null;
-  if (typeof d.allowTileHiding === 'boolean') {
-    updateToggle('exp-tilehiding', {
-      cls: d.allowTileHiding ? 'good' : 'idle',
-      label: d.allowTileHiding ? t('common.on', 'On') : t('common.off', 'Off'),
-      on: d.allowTileHiding,
-      disabled: !d.writable
-    });
+  const tileRow = q('exp-tilehiding-row');
+  if (tileRow && d.allowTileHiding !== undefined) {
+    tileRow.hidden = typeof d.allowTileHiding !== 'boolean';
+    if (!tileRow.hidden) {
+      updateToggle('exp-tilehiding', {
+        cls: d.allowTileHiding ? 'good' : 'idle',
+        label: d.allowTileHiding ? t('common.on', 'On') : t('common.off', 'Off'),
+        on: d.allowTileHiding,
+        disabled: !d.writable
+      });
+    }
   }
 
   if (typeof d.prometheusEnabled === 'boolean') {
@@ -169,19 +191,8 @@ function renderUpdate(d) {
       disabled: !d.writable
     });
   }
-  if (typeof d.screenGlowAllowed === 'boolean') {
-    // A TV with no capture service has nothing to switch: the row says so.
-    const none = d.screenGlowSupported === false;
-    q('srv-glow').hidden = none;
-    q('srv-glow-none').hidden = !none;
-    updateToggle('srv-glow', {
-      cls: d.screenGlowAllowed ? 'good' : 'idle',
-      label: d.screenGlowAllowed ? t('common.on', 'On') : t('common.off', 'Off'),
-      on: d.screenGlowAllowed,
-      disabled: !d.writable
-    });
-    glowAllowed(d.screenGlowAllowed && !none, !none);
-  }
+  // null until the TV has been asked for a capture.
+  if (d.screenGlowSupported !== undefined) glowOffer(d.screenGlowSupported !== false);
   if (d.watchHistory) {
     updateToggle('srv-watch', {
       cls: d.watchHistory.enabled ? 'good' : 'idle',
@@ -313,8 +324,8 @@ function renderUpdate(d) {
     applyPointerSettings(Object.assign({ allowControl: !!d.writable }, d.pointer));
   }
 
-  msg.textContent = (d.state === 'error' || d.state === 'offline') ? sentence(d.error || t('server.checkFailed', 'the check failed'))
-    : d.state === 'installed' ? t('server.installed', 'Installed. The server is restarting - this page reconnects on its own.')
+  if (d.state === 'error' || d.state === 'offline') noteError(msg, d.error || t('server.checkFailed', 'the check failed'));
+  else msg.textContent = d.state === 'installed' ? t('server.installed', 'Installed. The server is restarting - this page reconnects on its own.')
     : updArrival;
 
   chk.hidden = !d.writable;
@@ -546,7 +557,7 @@ async function awaitRestart(version, doneLabel, param, confirmed, oldVersion, pr
  * Check now is the way to look again sooner.
  */
 async function checkOnOpen() {
-  const d = await fetchJson(api('/api/update'), {}, 5000);
+  const d = await fetchJson(api(serverSubView === 'advanced' ? '/api/update?debugger=1' : '/api/update'), {}, 5000);
   if (!d || !d.ok) return;
   renderUpdate(d);
   noteArrival(d);
@@ -645,6 +656,20 @@ async function toggleAskOnTv() {
   const b = q('upd-asktv');
   b.disabled = true;
   const r = await sendCommand('updateAskOnTv', !b.dataset.on);
+  if (r && r.ok) renderUpdate(r); else loadUpdate();
+}
+
+async function toggleAutoInstall() {
+  const b = q('upd-autoinst');
+  b.disabled = true;
+  const r = await sendCommand('updateAutoInstall', !b.dataset.on);
+  if (r && r.ok) renderUpdate(r); else loadUpdate();
+}
+
+async function setAutoInstallDelay(value) {
+  const sel = q('upd-autodelay');
+  sel.disabled = true;
+  const r = await sendCommand('updateAutoInstallDelay', Number(value));
   if (r && r.ok) renderUpdate(r); else loadUpdate();
 }
 
@@ -912,6 +937,7 @@ function setServerSubView(view, keep) {
   });
   if (typeof syncSubtabs === 'function') syncSubtabs(q('server-subnav'));
   if (serverSubView === 'advanced') {
+    if (keep !== false || pane?.getClientRects().length) checkDebugger();
     if (typeof loadLocalCheck === 'function') loadLocalCheck();
     if (typeof loadTvDns === 'function') loadTvDns();
   }
@@ -943,13 +969,6 @@ async function toggleWatchTime() {
   if (r && r.ok) renderUpdate(r); else loadUpdate();
 }
 
-async function toggleScreenGlowAllowed() {
-  const b = q('srv-glow');
-  b.disabled = true;
-  const r = await sendCommand('setScreenGlowAllowed', !b.dataset.on);
-  if (r && r.ok) renderUpdate(r); else loadUpdate();
-}
-
 // Stopping keeps what is there; this deletes it.
 async function clearWatchTime() {
   if (!confirm(t('server.watch.clearConfirm', 'Delete all watch time kept on the TV?'))) return;
@@ -958,9 +977,9 @@ async function clearWatchTime() {
 }
 
 // ---- settings backup ----
-function backupMessage(text) {
+function backupMessage(text, bad) {
   const m = q('backup-msg');
-  m.textContent = text;
+  if (bad) noteError(m, text); else m.textContent = text;
   m.hidden = !text;
 }
 
@@ -984,7 +1003,7 @@ async function saveBackup() {
     downloadBackupFile(b);
     backupMessage(t('server.backup.saved', 'Saved {count} LG settings and Glasshouse’s own.', { count: Object.keys(b.lg || {}).length }));
   } catch (e) {
-    backupMessage(t('server.backup.saveFailed', 'Could not make a backup — {error}', { error: e.message }));
+    backupMessage(t('server.backup.saveFailed', 'Could not make a backup — {error}', { error: e.message }), true);
   }
 }
 
@@ -999,7 +1018,7 @@ async function restoreBackup(input) {
 
 async function restoreBackupData(b) {
   if (!b || b.format !== 'glasshouse-backup') {
-    return backupMessage(t('server.backup.notBackup', 'That file is not a Glasshouse backup'));
+    return backupMessage(t('server.backup.notBackup', 'That file is not a Glasshouse backup'), true);
   }
   const from = (b.from && b.from.model) || t('server.backup.unknownTv', 'an unknown TV');
   const when = b.created ? new Date(b.created).toLocaleString() : '?';
@@ -1026,7 +1045,7 @@ async function restoreBackupData(b) {
     if (d.restart) text += ' ' + t('server.backup.restarting', 'Glasshouse restarts to apply its own settings.');
     backupMessage(text);
   } catch (e) {
-    backupMessage(t('server.backup.restoreFailed', 'Could not restore — {error}', { error: e.message }));
+    backupMessage(t('server.backup.restoreFailed', 'Could not restore — {error}', { error: e.message }), true);
   }
 }
 
@@ -1070,14 +1089,14 @@ async function downloadSavedBackup(name) {
   try {
     downloadBackupFile(await fetchSavedBackup(name));
   } catch (e) {
-    backupMessage(t('server.backup.readFailed', 'Could not read that backup — {error}', { error: e.message }));
+    backupMessage(t('server.backup.readFailed', 'Could not read that backup — {error}', { error: e.message }), true);
   }
 }
 
 async function restoreSavedBackup(name) {
   let b;
   try { b = await fetchSavedBackup(name); } catch (e) {
-    return backupMessage(t('server.backup.readFailed', 'Could not read that backup — {error}', { error: e.message }));
+    return backupMessage(t('server.backup.readFailed', 'Could not read that backup — {error}', { error: e.message }), true);
   }
   restoreBackupData(b);
 }
@@ -1090,11 +1109,16 @@ async function toggleExpScreensaver() {
 }
 
 async function toggleExpNativeKeyFilter() {
-  const b = q('exp-nativekeyfilter'), on = !b.dataset.on;
-  if (on && !confirm(t('server.experimental.nativeKeyFilter.confirm', 'Switch on the native remote key filter for webOS 11? It has been tried on one TV so far, and a problem here can affect most of the remote.'))) return;
+  const b = q('exp-nativekeyfilter');
   b.disabled = true;
-  const r = await sendCommand('setNativeKeyFilterAllowed', on);
+  const r = await sendCommand('setNativeKeyFilterAllowed', !b.dataset.on);
   if (r && r.ok) renderUpdate(r); else loadUpdate();
+  // The Remote tab's buttons, Settings panel tab and bars come and go with it.
+  if (appsData) refreshRemoteKeys();
+  if (typeof settingsBarInfo !== 'undefined' && settingsBarInfo && typeof loadSettingsBar === 'function') loadSettingsBar();
+  else if (typeof loadSettingsPanelAvailable === 'function') loadSettingsPanelAvailable();
+  if (typeof homeStatus !== 'undefined' && homeStatus && typeof loadHome === 'function') loadHome();
+  if (typeof inputsData !== 'undefined' && inputsData && typeof loadInputs === 'function') loadInputs();
 }
 
 // 120 frames a second (lib/fastscreen.js): only on a TV it was found possible on.
@@ -1163,11 +1187,100 @@ async function savePointerSettings() {
 q('exp-pointer-transport').addEventListener('change', savePointerSettings);
 q('exp-pointer-rate').addEventListener('change', savePointerSettings);
 
-async function toggleNetworkDebugger() {
+// The switch is the saved preference. A failed firewall change must never
+// reverse the next click or turn a retry into permission to open the port.
+let debuggerBusy = false, debuggerTimer, debuggerChecks = 0, debuggerRequest = 0;
+let debuggerSnapshot, debuggerStatus;
+async function checkDebugger() {
+  if (debuggerBusy) return;
+  const request = ++debuggerRequest;
+  const d = await fetchJson(api('/api/update?debugger=1'), {}, 5000);
+  if (request !== debuggerRequest || debuggerBusy) return;
+  if (d && d.ok) renderDebugger({ ...d, debuggerListeners: d.debuggerListeners || {} });
+  else if (debuggerStatus) renderDebugger({ ...debuggerStatus, debuggerListeners: {} });
+}
+function renderDebugger(d) {
+  const status = d.devtools, button = q('srv-devtools');
+  if (!button || status === undefined || debuggerBusy) return;
+  clearTimeout(debuggerTimer);
+  const allowed = d.allowNetworkDebugger === true;
+  const pending = status === null, off = status === 'off', unsupported = status === 'unsupported';
+  const rules = q('debug-rules'), note = q('debug-note'), retry = q('debug-retry');
+  if (!debuggerStatus || debuggerStatus.devtools !== status || debuggerStatus.allowNetworkDebugger !== allowed) {
+    debuggerSnapshot = null;
+  }
+  debuggerStatus = { devtools: status, writable: d.writable, allowNetworkDebugger: allowed };
+  if (d.debuggerListeners) debuggerSnapshot = d.debuggerListeners;
+  button.hidden = unsupported;
+  updateToggle(button, {
+    cls: allowed ? 'warn' : 'idle',
+    label: allowed ? t('common.on', 'On') : t('common.off', 'Off'),
+    on: allowed, disabled: !d.writable || off || pending || unsupported
+  });
+  button.setAttribute('aria-pressed', String(allowed));
+  const message = pending ? t('pv.connectivity.checking', 'Checking…')
+    : off ? t('server.devtools.off', 'Not running')
+    : status === 'allowed' ? t('server.devtools.allowed', 'Network access allowed') : '';
+  note.hidden = !message;
+  note.textContent = message;
+  rules.hidden = !!message;
+  if (!pending) debuggerChecks = 0;
+  // Only refresh a pending result while the owner is looking at Advanced.
+  if (pending && debuggerChecks < 4 && button.getClientRects().length) {
+    debuggerTimer = setTimeout(() => {
+      if (!document.hidden && button.getClientRects().length) checkDebugger();
+    }, 1000 * Math.pow(2, debuggerChecks++));
+  }
+  if (rules.hidden) {
+    retry.hidden = true;
+    return;
+  }
+  const both = status === 'closed', v4 = both || status === 'closed4', v6 = both || status === 'closed6';
+  const info = debuggerSnapshot || {};
+  const family4 = v4 ? 'blocked' : info.v4, family6 = v6 ? 'blocked' : info.v6;
+  const exposed = family4 === 'network' || family6 === 'network';
+  const safe = family => ['blocked', 'none', 'local'].includes(family);
+  const clear = safe(family4) && safe(family6);
+  const result = q('debug-result');
+  result.className = 'pill ' + (clear ? 'good' : 'warn');
+  result.textContent = both ? t('server.devtools.protected', 'Firewall protection confirmed')
+    : clear ? t('server.devtools.clear', 'No network exposure detected')
+    : exposed ? t('server.devtools.incomplete', 'Protection incomplete')
+    : v4 || v6 ? t('server.devtools.partial', 'Firewall protection partially confirmed')
+    : t('server.devtools.unknown', 'Firewall protection unconfirmed');
+  function showFamily(id, family) {
+    const el = q(id);
+    el.className = family === 'network' ? 'pill bad' : family === 'blocked' ? 'pill good' : '';
+    el.textContent = family === 'blocked' ? t('pv.adblock.state.blocked', 'Blocked')
+      : family === 'none' ? t('server.devtools.none', 'Not listening')
+      : family === 'local' ? t('server.devtools.local', 'Local only')
+      : family === 'network' ? t('server.devtools.exposed', 'Potentially exposed')
+      : t('server.devtools.unconfirmed', 'Unconfirmed');
+  }
+  showFamily('debug-v4', family4);
+  showFamily('debug-v6', family6);
+  const reasons = [];
+  if (info.missing && !both) reasons.push(t('server.devtools.missing', 'This TV lacks {family} firewall support.', { family: info.missing }));
+  if (exposed) reasons.push(t('server.devtools.risk', 'The debugger is listening and blocking is unconfirmed. Devices on the network may be able to connect without a password.'));
+  else if (clear && !both) reasons.push(t('server.devtools.quiet', 'The debugger is not currently listening for network connections over {family}.', { family: v4 ? 'IPv6' : v6 ? 'IPv4' : 'IPv4 / IPv6' }));
+  const explanation = q('debug-explain');
+  explanation.textContent = reasons.join(' ');
+  explanation.hidden = !reasons.length;
+  retry.hidden = !d.writable || clear || allowed || unsupported;
+  retry.disabled = retry.hidden;
+}
+
+async function toggleNetworkDebugger(retry) {
   const b = q('srv-devtools');
-  b.disabled = true;
-  const r = await sendCommand('setNetworkDebuggerAllowed', !b.dataset.on);
-  if (r && r.ok) renderUpdate(r); else loadUpdate();
+  if (debuggerBusy || b.disabled || (retry && q('debug-retry').hidden)) return;
+  ++debuggerRequest;
+  debuggerSnapshot = null;
+  debuggerBusy = b.disabled = q('debug-retry').disabled = true;
+  clearTimeout(debuggerTimer);
+  const r = await sendCommand('setNetworkDebuggerAllowed', retry ? 'retry' : !b.dataset.on);
+  debuggerBusy = false;
+  if (r && r.ok) renderUpdate(r);
+  await checkDebugger();
 }
 
 // ---- the app on the TV's home screen ----
@@ -1210,7 +1323,7 @@ async function toggleTvApp() {
   btn.textContent = adding ? t('server.tvApp.adding', 'Adding\u2026') : t('server.tvApp.removing', 'Removing\u2026');
   const r = await sendCommand(adding ? 'tvAppInstall' : 'tvAppRemove');
   tvAppBusy = false;
-  if (!r || !r.ok) q('upd-msg').textContent = sentence((r && r.error) || t('server.tvApp.failed', 'Could not change it.'));
+  if (!r || !r.ok) noteError(q('upd-msg'), (r && r.error) || t('server.tvApp.failed', 'Could not change it.'));
   loadTvApp();
 }
 
@@ -1227,5 +1340,5 @@ async function rollbackUpdate() {
   updBusy = false;
   updProg.show(false);
   await loadUpdate();
-  q('upd-msg').textContent = sentence(r.error || t('server.rollbackFailed', 'The rollback failed.'));
+  noteError(q('upd-msg'), r.error || t('server.rollbackFailed', 'The rollback failed.'));
 }

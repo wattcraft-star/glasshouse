@@ -1,6 +1,6 @@
 # Experimental features
 
-These are off to begin with. If one goes wrong, the TV may need a restart. Switch them on under **Server → Advanced → Experimental features**.
+Most of these are off to begin with. If one goes wrong, the TV may need a restart. Switch them on under **Server → Advanced → Experimental features**.
 
 | Feature | Which TVs |
 | :-- | :-- |
@@ -8,7 +8,7 @@ These are off to begin with. If one goes wrong, the TV may need a restart. Switc
 | [Hide LG's apps from Home](#hiding-home-screen-system-apps) | webOS 2 to 9 |
 | [Screen savers on webOS 12](#custom-screen-savers-on-webos-12-and-later) | webOS 12 and later |
 | [Change LG's Home layout](#home-screen-layout-on-webos-10) | webOS 10 and 11 |
-| [Full remote keys (webOS 11)](#full-remote-keys-webos-11) | webOS 11 with `libglasshouse-keys.so` |
+| [Full remote keys (webOS 11)](#full-remote-keys-webos-11) | webOS 11, on already |
 | [120 frames a second](#120-frames-a-second) | Some 120 Hz TVs |
 | [60 frames a second behind the radio](#60-frames-a-second-behind-the-radio) | Any, in the settings file |
 | [Faster communication with the TV](#faster-communication-with-the-tv-palmbus) | On already for most |
@@ -31,7 +31,7 @@ Takes apps such as Gallery, Music and Sports off the Home screen. Choose them on
 > [!WARNING]
 > On webOS 3 to 6, this restarts part of the TV each time you hide or show an app, and each time the TV starts from cold. On some TVs that left a black picture or no sound until the TV was restarted.
 
-webOS 7 to 9 don't need that restart, apart from a few on webOS 7. webOS 10 and later don't let these apps be hidden, so it isn't offered there. On webOS 2, apps LG lets you remove can be hidden without this switch.
+webOS 7 to 9 don't need that restart, apart from a few on webOS 7. webOS 10 doesn't let these apps be hidden, so it isn't offered there. On webOS 2, apps LG lets you remove can be hidden without this switch, and on webOS 11 built-in apps are hidden directly on their launch points without this switch or restarting the app manager.
 
 ??? note "If you lose picture or sound"
 
@@ -55,9 +55,15 @@ Switches off parts of LG's Home screen on webOS 10 and 11. Choose them on the **
 
 ## Full remote keys (webOS 11)
 
-Uses Glasshouse's native key filter on webOS 11 so every button, hold, bar and action on the **Remote** tab works without restarting the screen.
+![Full remote keys switched on in the web dashboard](screenshots/full-remote-keys.png)
 
-It starts off because it has been tried on one TV so far and a problem affects most of the remote. Switch it off or restart the TV if a button stops working.
+On webOS 11, this is what lets the **Remote** tab change every button. It is on to begin with.
+
+If the remote misbehaves, switch it off. LG handles the buttons again straight away, with no restart:
+
+* Streaming buttons set to open an app, or to do nothing, keep working.
+* Your other choices are kept, and come back when you switch it on again. The **Remote** tab's button choices are hidden until then.
+* If the Home button opens Glasshouse Bar, it opens LG's Home instead.
 
 ## 120 frames a second
 
